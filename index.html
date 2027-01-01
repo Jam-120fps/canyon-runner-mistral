@@ -113,10 +113,11 @@
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
 
 function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
 }
 window.addEventListener('resize', resize);
 resize();
@@ -196,37 +197,48 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
-// ── Game objects ─────────────────────────────────────────────
-// Top-down view: x = horizontal position across canyon (-1 left wall, +1 right wall)
-// y = vertical position within canyon (-1 top, +1 bottom)
-const player = { x: 0, y: 0, vx: 0, vy: 0, tilt: 0 };
+// ── World constants ──────────────────────────────────────────
+const FLOOR_Y = -1.0;     // canyon floor height (world y)
+const WALL_TOP = 5.0;     // walls extend high above (open-top slot canyon)
+const CAM_BACK = 5.0;     // camera distance behind player (world z)
+const CAM_Y = 0.3;        // camera height
+const Z_FAR = 240;        // render distance
+const Z_NEAR = 1.6;
 
-const canyon = { scroll: 0, speed: 420, baseSpeed: 420 };
+// Canyon shape as functions of absolute world z
+function canyonCenter(z) {
+  return Math.sin(z * 0.045) * 0.5 + Math.sin(z * 0.017 + 1.3) * 0.35;
+}
+function canyonHalfWidth(z) {
+  return 1.0 + Math.sin(z * 0.03 + 0.7) * 0.18 + Math.sin(z * 0.011) * 0.12;
+}
+
+// ── Game objects ─────────────────────────────────────────────
+const player = { x: 0, y: 0, vx: 0, vy: 0 };
+const canyon = { scroll: 0, speed: 26, baseSpeed: 26 };
 
 const targets = [];
-let nextTargetDist = 1500;
+let nextTargetZ = 60;
 let targetsHit = 0;
 let score = 0, distance = 0, gameTime = 0;
 
 const dust = [];
-for (let i = 0; i < 50; i++) {
-  dust.push({ x: Math.random(), y: Math.random(), size: 1 + Math.random() * 2, speed: 0.5 + Math.random() * 0.8, alpha: 0.1 + Math.random() * 0.25 });
-}
-
-// Canyon shape — winding center and varying width, as functions of distance z
-function canyonCenter(z) {
-  return Math.sin(z * 0.0016) * 0.3 + Math.sin(z * 0.0006 + 1.3) * 0.18;
-}
-function canyonHalfWidth(z) {
-  return 0.52 + Math.sin(z * 0.0022 + 0.7) * 0.1 + Math.sin(z * 0.0009) * 0.06;
+for (let i = 0; i < 70; i++) {
+  dust.push({
+    x: (Math.random() * 2 - 1) * 1.4,
+    y: -0.8 + Math.random() * 2.2,
+    z: Z_NEAR + Math.random() * (Z_FAR - Z_NEAR),
+    size: 0.015 + Math.random() * 0.02,
+    speed: 0.6 + Math.random() * 0.8,
+    alpha: 0.15 + Math.random() * 0.35,
+  });
 }
 
 function resetGame() {
   canyon.scroll = 0; canyon.speed = canyon.baseSpeed;
-  player.x = 0; player.y = 0; player.vx = 0; player.vy = 0; player.tilt = 0;
-  targets.length = 0; nextTargetDist = 1500; targetsHit = 0;
+  player.x = canyonCenter(0); player.y = 0; player.vx = 0; player.vy = 0;
+  targets.length = 0; nextTargetZ = 60; targetsHit = 0;
   score = 0; distance = 0; gameTime = 0;
-  for (const d of dust) { d.y = Math.random(); }
   updateHUD();
 }
 
@@ -239,71 +251,96 @@ function getInput() {
   return { ix, iy, boost: keys['Space'] };
 }
 
-function update(dt) {
-  if (state !== State.PLAYING) return;
-  gameTime += dt;
-  const { ix, iy, boost } = getInput();
+function updateDust(dt, speedRatio) {
+  for (const d of dust) {
+    d.z -= dt * 26 * d.speed * speedRatio;
+    if (d.z < Z_NEAR) {
+      d.z = Z_FAR;
+      d.x = (Math.random() * 2 - 1) * 1.4;
+      d.y = -0.8 + Math.random() * 2.2;
+    }
+  }
+}
 
-  const targetSpeed = canyon.baseSpeed * (boost ? 1.7 : 1) * (1 + Math.min(canyon.scroll / 60000, 0.5));
-  canyon.speed += (targetSpeed - canyon.speed) * Math.min(dt * 3, 1);
-
-  const dz = canyon.speed * dt;
-  canyon.scroll += dz;
-  distance += dz * 0.02;
-  score += dz * 0.01;
-
-  // Steering
-  player.vx += ix * 3.5 * dt;
-  player.vy += iy * 3.5 * dt;
-  player.vx *= Math.pow(0.02, dt);
-  player.vy *= Math.pow(0.02, dt);
-  player.x += player.vx * dt;
-  player.y += player.vy * dt;
-  player.tilt += (player.vx * 0.4 - player.tilt) * Math.min(dt * 8, 1);
-
-  // Collision at player's z position
-  const pz = canyon.scroll + 300;
-  const center = canyonCenter(pz);
-  const hw = canyonHalfWidth(pz);
-  const relX = (player.x - center) / hw;
-  const maxRel = 0.82;
-  const maxY = 0.82;
-
-  if (Math.abs(relX) > maxRel || Math.abs(player.y) > maxY) { gameOver(); return; }
-
-  if (Math.abs(relX) > maxRel - 0.15) player.vx -= Math.sign(relX) * dt * 8;
-  if (Math.abs(player.y) > maxY - 0.15) player.vy -= Math.sign(player.y) * dt * 8;
-
-  // Targets
-  if (canyon.scroll > nextTargetDist - 400) {
-    const tz = nextTargetDist;
+function updateTargets(spawnOnly) {
+  if (canyon.scroll + Z_FAR * 0.6 > nextTargetZ) {
+    const tz = nextTargetZ;
     const tc = canyonCenter(tz), thw = canyonHalfWidth(tz);
-    targets.push({ z: tz, x: tc + (Math.random() * 2 - 1) * thw * 0.5, y: (Math.random() * 2 - 1) * 0.4, r: 0.13, hit: false, phase: Math.random() * 6 });
-    nextTargetDist += 1000 + Math.random() * 800;
+    targets.push({
+      z: tz,
+      x: tc + (Math.random() * 2 - 1) * thw * 0.55,
+      y: (Math.random() * 2 - 1) * 0.45,
+      r: 0.25, hit: false, phase: Math.random() * 6,
+    });
+    nextTargetZ += 45 + Math.random() * 35;
   }
   for (let i = targets.length - 1; i >= 0; i--) {
-    const t = targets[i];
-    if (t.z < canyon.scroll - 200) { targets.splice(i, 1); continue; }
+    if (targets[i].z < canyon.scroll - 10) targets.splice(i, 1);
+  }
+  if (spawnOnly) return;
+  for (const t of targets) {
     if (t.hit) continue;
-    if (Math.abs(t.z - pz) < 40) {
-      const dx = (t.x - center) / hw - relX;
-      const dy = t.y - player.y;
-      if (Math.sqrt(dx*dx + dy*dy) < t.r + 0.08) {
+    if (Math.abs(t.z - canyon.scroll) < 0.6) {
+      const dx = t.x - player.x, dy = t.y - player.y;
+      if (Math.sqrt(dx*dx + dy*dy) < t.r + 0.18) {
         t.hit = true; targetsHit++; score += 250; playTarget();
       }
     }
   }
+}
 
-  // Dust scroll
-  for (const d of dust) {
-    d.y += dt * d.speed * (canyon.speed / canyon.baseSpeed) * 0.3;
-    if (d.y > 1) { d.y = 0; d.x = Math.random(); }
+function update(dt) {
+  if (state === State.PAUSED || state === State.GAMEOVER) return;
+  gameTime += dt;
+
+  if (state === State.HOME || state === State.SETTINGS) {
+    // Attract mode: gentle auto-flight behind the menu
+    canyon.scroll += 14 * dt;
+    const pz = canyon.scroll;
+    player.x += (canyonCenter(pz) - player.x) * Math.min(dt * 2, 1);
+    player.y = Math.sin(gameTime * 0.7) * 0.25;
+    player.vx = 0; player.vy = 0;
+    updateDust(dt, 0.5);
+    updateTargets(true);
+    return;
   }
+
+  // PLAYING
+  const { ix, iy, boost } = getInput();
+
+  const targetSpeed = canyon.baseSpeed * (boost ? 1.8 : 1) * (1 + Math.min(canyon.scroll / 4000, 0.6));
+  canyon.speed += (targetSpeed - canyon.speed) * Math.min(dt * 3, 1);
+
+  const dz = canyon.speed * dt;
+  canyon.scroll += dz;
+  distance += dz * 1.5;
+  score += dz * 1.5;
+
+  // Steering physics
+  player.vx += ix * 7 * dt;
+  player.vy += iy * 7 * dt;
+  player.vx *= Math.pow(0.05, dt);
+  player.vy *= Math.pow(0.05, dt);
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Collision at player z
+  const pz = canyon.scroll;
+  const c = canyonCenter(pz), hw = canyonHalfWidth(pz);
+  const relX = player.x - c;
+  if (Math.abs(relX) > hw - 0.22 || player.y < FLOOR_Y + 0.28) { gameOver(); return; }
+  if (player.y > 1.1) { player.y = 1.1; player.vy = Math.min(player.vy, 0); }
+  // Soft push from walls
+  if (Math.abs(relX) > hw - 0.45) player.vx -= Math.sign(relX) * dt * 10;
+  if (player.y < FLOOR_Y + 0.5) player.vy += dt * 10;
+
+  updateTargets(false);
+  updateDust(dt, canyon.speed / canyon.baseSpeed);
 
   // Audio
   if (engineGain) {
     engineGain.gain.value = 0.05 + (boost ? 0.05 : 0.02);
-    engineOsc.frequency.value = 48 + canyon.speed * 0.03 + (boost ? 20 : 0);
+    engineOsc.frequency.value = 48 + canyon.speed * 1.2 + (boost ? 20 : 0);
   }
   if (windGain) windGain.gain.value = 0.02 + (canyon.speed / canyon.baseSpeed) * 0.04;
 
@@ -316,175 +353,181 @@ function updateHUD() {
   document.getElementById('hud-targets').textContent = targetsHit;
 }
 
-// ── Rendering: top-down view ─────────────────────────────────
-// The canyon runs vertically. Player jet is near the bottom, facing up.
-// Canyon walls scroll downward past the player.
-// World-to-screen: a point at distance z ahead of the player appears at
-// screen y = playerScreenY - z * pixelsPerUnit. The canyon center at that
-// z shifts the x position.
+// ── 3D projection ────────────────────────────────────────────
+// Camera sits CAM_BACK units behind the player, at height CAM_Y,
+// looking straight down +z. x follows the player (chase cam).
+let camX = 0, camY = CAM_Y, camZ = 0, focal = 0, horizonY = 0;
 
-const PIXELS_PER_UNIT = 0.35; // screen pixels per world z unit... tuned below
+function setupCamera() {
+  camX = player.x;
+  camY = CAM_Y;
+  camZ = canyon.scroll - CAM_BACK;
+  focal = H * 0.9;
+  horizonY = H * 0.38;
+}
 
+function project(x, y, z) {
+  const dz = z - camZ;
+  if (dz < 0.3) return null;
+  return {
+    x: W / 2 + ((x - camX) / dz) * focal,
+    y: horizonY - ((y - camY) / dz) * focal,
+    s: focal / dz,
+  };
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpColor(c1, c2, t) {
+  return `rgb(${Math.round(lerp(c1[0],c2[0],t))},${Math.round(lerp(c1[1],c2[1],t))},${Math.round(lerp(c1[2],c2[2],t))})`;
+}
+
+function fillQuad(a, b, c, d, color) {
+  if (!a || !b || !c || !d) return;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(d.x, d.y);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+// ── Rendering ────────────────────────────────────────────────
 function render() {
-  const W = canvas.width, H = canvas.height;
+  setupCamera();
 
-  // Canyon floor background — warm dark red
-  const floorGrad = ctx.createLinearGradient(0, 0, 0, H);
-  floorGrad.addColorStop(0, '#2a0e12');
-  floorGrad.addColorStop(0.5, '#4a1a14');
-  floorGrad.addColorStop(1, '#5a2418');
-  ctx.fillStyle = floorGrad;
+  // Sky: dark purple top → warm golden horizon
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#1a0a14');
+  sky.addColorStop(0.25, '#3a1420');
+  sky.addColorStop(0.38, '#8a3a24');
+  sky.addColorStop(0.5, '#d87040');
+  sky.addColorStop(0.75, '#5a2418');
+  sky.addColorStop(1, '#2a0e12');
+  ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  if (state === State.HOME || state === State.SETTINGS) {
-    renderMenuBackdrop(W, H);
-    renderVignette(W, H);
-    return;
-  }
-
-  renderCanyon(W, H);
-  renderTargets(W, H);
-  renderDust(W, H);
-  renderSunShaft(W, H);
-  if (state !== State.GAMEOVER) renderJet(W, H);
-  renderVignette(W, H);
+  renderCanyon3D();
+  renderSun();
+  renderTargets();
+  renderDust();
+  if (state !== State.GAMEOVER) renderJet();
+  renderVignette();
 }
 
-function renderMenuBackdrop(W, H) {
-  const t = performance.now() * 0.0003;
+function renderCanyon3D() {
+  const N = 70;
+  const wallNear = [122, 46, 26];   // near rock red
+  const floorNear = [90, 36, 24];
+  const fog = [190, 110, 70];       // warm golden haze
+
+  // Painter's algorithm: far segments first
+  for (let i = N; i > 0; i--) {
+    const rNear = Z_NEAR + (Z_FAR - Z_NEAR) * ((i - 1) / N);
+    const rFar  = Z_NEAR + (Z_FAR - Z_NEAR) * (i / N);
+    const z0 = camZ + rNear;  // near edge (absolute z)
+    const z1 = camZ + rFar;   // far edge
+    const fogT = (rNear - Z_NEAR) / (Z_FAR - Z_NEAR);
+    const strata = 0.9 + 0.1 * Math.sin(z0 * 1.3); // eroded banding
+
+    const c0 = canyonCenter(z0), w0 = canyonHalfWidth(z0);
+    const c1 = canyonCenter(z1), w1 = canyonHalfWidth(z1);
+
+    const wallCol = lerpColor(
+      [wallNear[0]*strata, wallNear[1]*strata, wallNear[2]*strata], fog, fogT);
+    const floorCol = lerpColor(
+      [floorNear[0]*strata, floorNear[1]*strata, floorNear[2]*strata], fog, fogT);
+
+    // Floor quad
+    fillQuad(
+      project(c0 - w0, FLOOR_Y, z0),
+      project(c0 + w0, FLOOR_Y, z0),
+      project(c1 + w1, FLOOR_Y, z1),
+      project(c1 - w1, FLOOR_Y, z1),
+      floorCol
+    );
+    // Left wall quad
+    fillQuad(
+      project(c0 - w0, FLOOR_Y, z0),
+      project(c0 - w0, WALL_TOP, z0),
+      project(c1 - w1, WALL_TOP, z1),
+      project(c1 - w1, FLOOR_Y, z1),
+      wallCol
+    );
+    // Right wall quad
+    fillQuad(
+      project(c0 + w0, FLOOR_Y, z0),
+      project(c0 + w0, WALL_TOP, z0),
+      project(c1 + w1, WALL_TOP, z1),
+      project(c1 + w1, FLOOR_Y, z1),
+      wallCol
+    );
+  }
+
+  // Sun-lit inner wall edges (near half only, for definition)
   ctx.save();
-  ctx.globalAlpha = 0.5;
-  for (let side = 0; side < 2; side++) {
-    const dir = side === 0 ? -1 : 1;
+  ctx.strokeStyle = 'rgba(255,180,110,0.35)';
+  ctx.lineWidth = 2;
+  for (const dir of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(W/2 + dir * W * 0.7, 0);
-    for (let y = 0; y <= H; y += 10) {
-      const n = Math.sin(y * 0.006 + t * 8 + side * 2) * 0.5 + Math.sin(y * 0.014 + t * 5) * 0.3;
-      const x = W/2 + dir * (W * 0.18 + n * W * 0.07);
-      ctx.lineTo(x, y);
+    let started = false;
+    for (let i = 0; i <= 30; i++) {
+      const r = Z_NEAR + (90 - Z_NEAR) * (i / 30);
+      const z = camZ + r;
+      const p = project(canyonCenter(z) + dir * canyonHalfWidth(z), FLOOR_Y + 0.05, z);
+      if (!p) continue;
+      if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+      else ctx.lineTo(p.x, p.y);
     }
-    ctx.lineTo(W/2 + dir * W * 0.7, H);
-    ctx.closePath();
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#2a0e14');
-    g.addColorStop(0.5, '#5a2018');
-    g.addColorStop(1, '#8a3a22');
-    ctx.fillStyle = g;
-    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
-  renderSunShaft(W, H);
 }
 
-// Screen mapping for top-down view:
-// - The player is at screenY = H * 0.78
-// - A world point at distance dz ahead of player appears at screenY - dz * scale
-// - Canyon center at that z shifts x
-// We use a simple linear mapping (no perspective) for reliability.
+function renderSun() {
+  // Glow at the vanishing point (sun at the end of the canyon)
+  const g = ctx.createRadialGradient(W/2, horizonY, 0, W/2, horizonY, H * 0.28);
+  g.addColorStop(0, 'rgba(255,230,180,0.55)');
+  g.addColorStop(0.4, 'rgba(255,200,140,0.18)');
+  g.addColorStop(1, 'rgba(255,180,120,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
 
-function worldToScreen(x, z, W, H) {
-  const playerScreenY = H * 0.78;
-  const scale = H / 1400; // world units to pixels
-  const screenY = playerScreenY - z * scale;
-  const center = canyonCenter(canyon.scroll + 300 + z);
-  const screenX = W / 2 + (x - center) * W * 0.32;
-  return { x: screenX, y: screenY };
+  // God ray shaft from above
+  const t = performance.now() * 0.0003;
+  const sway = Math.sin(t) * W * 0.02;
+  const shaft = ctx.createLinearGradient(0, 0, 0, horizonY + H * 0.15);
+  shaft.addColorStop(0, 'rgba(255,240,200,0.22)');
+  shaft.addColorStop(0.6, 'rgba(255,220,160,0.08)');
+  shaft.addColorStop(1, 'rgba(255,200,140,0)');
+  ctx.fillStyle = shaft;
+  ctx.beginPath();
+  ctx.moveTo(W/2 - W*0.02 + sway, 0);
+  ctx.lineTo(W/2 + W*0.02 + sway, 0);
+  ctx.lineTo(W/2 + W*0.10, horizonY + H*0.15);
+  ctx.lineTo(W/2 - W*0.10, horizonY + H*0.15);
+  ctx.closePath();
+  ctx.fill();
 }
 
-function renderCanyon(W, H) {
-  const playerScreenY = H * 0.78;
-  const scale = H / 1400;
-  const maxAhead = 1400 / scale * 0.9; // how far ahead to draw
-  const step = 30;
-
-  // Draw canyon walls as filled regions on left and right.
-  // For each z-slice ahead of the player (and behind, down to screen bottom),
-  // compute the wall edge x positions.
-
-  for (let side = 0; side < 2; side++) {
-    const dir = side === 0 ? -1 : 1;
-    ctx.beginPath();
-
-    // Start from bottom of screen (behind player) to top (far ahead)
-    let started = false;
-    const edgePts = [];
-    for (let z = -400; z <= maxAhead; z += step) {
-      const worldZ = canyon.scroll + 300 + z;
-      const center = canyonCenter(worldZ);
-      const hw = canyonHalfWidth(worldZ);
-      const wallX = center + dir * hw;
-      const sx = W / 2 + (wallX - canyonCenter(canyon.scroll + 300)) * W * 0.32;
-      // Actually we want the wall position relative to screen center, accounting for winding
-      const screenX = W / 2 + (wallX) * W * 0.32;
-      const screenY = playerScreenY - z * scale;
-      edgePts.push({ x: screenX, y: screenY });
-    }
-
-    // Build polygon: outer edge of screen to inner wall edge
-    const outerX = dir < 0 ? -50 : W + 50;
-    ctx.moveTo(outerX, H + 50);
-    for (const p of edgePts) ctx.lineTo(p.x, p.y);
-    ctx.lineTo(outerX, -50);
-    ctx.closePath();
-
-    const wallGrad = ctx.createLinearGradient(dir < 0 ? 0 : W, 0, W/2, 0);
-    wallGrad.addColorStop(0, '#1a080c');
-    wallGrad.addColorStop(0.4, '#3a1410');
-    wallGrad.addColorStop(0.7, '#6a2416');
-    wallGrad.addColorStop(1, '#9a3a20');
-    ctx.fillStyle = wallGrad;
-    ctx.fill();
-
-    // Sun-lit inner edge
-    ctx.beginPath();
-    ctx.moveTo(edgePts[0].x, edgePts[0].y);
-    for (const p of edgePts) ctx.lineTo(p.x, p.y);
-    ctx.strokeStyle = 'rgba(255,180,110,0.5)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Eroded striations parallel to the edge
-    ctx.save();
-    ctx.globalAlpha = 0.12;
-    ctx.strokeStyle = '#ffc890';
-    ctx.lineWidth = 1;
-    for (let layer = 1; layer <= 5; layer++) {
-      ctx.beginPath();
-      let first = true;
-      for (const p of edgePts) {
-        const off = dir * layer * 14;
-        if (first) { ctx.moveTo(p.x + off, p.y); first = false; }
-        else ctx.lineTo(p.x + off, p.y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
-function renderTargets(W, H) {
-  const playerScreenY = H * 0.78;
-  const scale = H / 1400;
-  const pz = canyon.scroll + 300;
-
+function renderTargets() {
   for (const t of targets) {
     if (t.hit) continue;
-    const z = t.z - pz; // distance ahead of player
-    if (z < -100 || z > 1200) continue;
-    const screenY = playerScreenY - z * scale;
-    const screenX = W / 2 + t.x * W * 0.32;
-    const r = t.r * W * 0.32;
-    if (r < 4) continue;
+    const p = project(t.x, t.y, t.z);
+    if (!p) continue;
+    const r = t.r * p.s;
+    if (r < 3 || r > H) continue;
     const pulse = 1 + Math.sin(gameTime * 4 + t.phase) * 0.1;
 
     ctx.save();
-    ctx.translate(screenX, screenY);
+    ctx.translate(p.x, p.y);
     ctx.shadowColor = '#ffd860';
     ctx.shadowBlur = 15;
     ctx.beginPath();
     ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
     ctx.strokeStyle = '#ffd860';
-    ctx.lineWidth = Math.max(2, r * 0.18);
+    ctx.lineWidth = Math.max(2, r * 0.14);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, 0, r * pulse * 0.6, 0, Math.PI * 2);
@@ -492,133 +535,103 @@ function renderTargets(W, H) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(0, 0, Math.max(2, r * 0.15), 0, Math.PI * 2);
+    ctx.arc(0, 0, Math.max(2, r * 0.12), 0, Math.PI * 2);
     ctx.fillStyle = '#fff0c0';
     ctx.fill();
     ctx.restore();
   }
 }
 
-function renderDust(W, H) {
+function renderDust() {
   ctx.save();
+  ctx.fillStyle = '#ffd9a0';
   for (const d of dust) {
-    const x = d.x * W;
-    const y = d.y * H;
-    ctx.globalAlpha = d.alpha;
-    ctx.fillStyle = '#ffd9a0';
+    const p = project(d.x, d.y, camZ + d.z);
+    if (!p) continue;
+    const r = Math.max(0.5, d.size * p.s);
+    ctx.globalAlpha = d.alpha * (1 - d.z / Z_FAR);
     ctx.beginPath();
-    ctx.arc(x, y, d.size, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 }
 
-function renderSunShaft(W, H) {
-  const t = performance.now() * 0.0003;
-  const rayX = W / 2 + Math.sin(t) * W * 0.05;
-  ctx.save();
-  const g = ctx.createLinearGradient(rayX, 0, rayX, H * 0.6);
-  g.addColorStop(0, 'rgba(255,240,200,0.25)');
-  g.addColorStop(0.5, 'rgba(255,220,160,0.08)');
-  g.addColorStop(1, 'rgba(255,200,140,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(rayX - W * 0.03, 0);
-  ctx.lineTo(rayX + W * 0.03, 0);
-  ctx.lineTo(rayX + W * 0.15, H * 0.6);
-  ctx.lineTo(rayX - W * 0.15, H * 0.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function renderJet(W, H) {
-  // Jet at fixed position near bottom, facing up (forward)
-  const baseX = W / 2;
-  const baseY = H * 0.78;
-  const jetX = baseX + player.x * W * 0.28;
-  const jetY = baseY + player.y * H * 0.12;
-  const jetSize = Math.min(W, H) * 0.08;
+function renderJet() {
+  const p = project(player.x, player.y, canyon.scroll);
+  if (!p) return;
+  const s = p.s; // pixels per world unit at jet depth
 
   ctx.save();
-  ctx.translate(jetX, jetY);
-  ctx.rotate(player.tilt * 0.35);
-  const s = jetSize / 40;
+  ctx.translate(p.x, p.y);
+  ctx.rotate(Math.max(-0.3, Math.min(0.3, player.vx * 0.12)));
   ctx.scale(s, s);
 
-  // Engine glow (behind jet, i.e. below since jet faces up)
-  const glow = ctx.createRadialGradient(0, 28, 0, 0, 28, 32);
-  glow.addColorStop(0, 'rgba(255,180,80,0.8)');
-  glow.addColorStop(0.5, 'rgba(255,120,40,0.35)');
+  const boosting = keys['Space'] && state === State.PLAYING;
+  const flicker = 1 + Math.sin(gameTime * 30) * 0.15 + (boosting ? 0.5 : 0);
+
+  // Outer engine glow
+  const glow = ctx.createRadialGradient(0, 0.28, 0, 0, 0.28, 0.5 * flicker);
+  glow.addColorStop(0, 'rgba(255,180,80,0.55)');
+  glow.addColorStop(0.5, 'rgba(255,120,40,0.25)');
   glow.addColorStop(1, 'rgba(255,80,20,0)');
   ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(0, 28, 32, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0.28, 0.5 * flicker, 0, Math.PI * 2); ctx.fill();
 
-  // Afterburner flame (pointing down, behind the jet)
-  const boosting = keys['Space'];
-  const flameLen = 22 + Math.sin(gameTime * 25) * 5 + (boosting ? 16 : 0);
-  const flame = ctx.createLinearGradient(0, 20, 0, 20 + flameLen);
-  flame.addColorStop(0, '#fff0c0');
-  flame.addColorStop(0.3, '#ffb040');
-  flame.addColorStop(0.7, '#ff6020');
-  flame.addColorStop(1, 'rgba(255,40,0,0)');
-  ctx.fillStyle = flame;
-  ctx.beginPath();
-  ctx.moveTo(-6, 20); ctx.lineTo(6, 20); ctx.lineTo(0, 20 + flameLen);
-  ctx.closePath(); ctx.fill();
-
-  // Jet body — top-down view, nose pointing UP (forward)
-  ctx.fillStyle = '#3a3a44';
+  // Wings (rear view: wide, slightly swept)
+  ctx.fillStyle = '#2e2e38';
   ctx.strokeStyle = '#15151c';
-  ctx.lineWidth = 2;
-
-  // Fuselage (nose at top, tail at bottom)
+  ctx.lineWidth = 0.015;
   ctx.beginPath();
-  ctx.moveTo(0, -34);   // nose
-  ctx.lineTo(6, -10);
-  ctx.lineTo(8, 12);
-  ctx.lineTo(5, 20);
-  ctx.lineTo(-5, 20);
-  ctx.lineTo(-8, 12);
-  ctx.lineTo(-6, -10);
+  ctx.moveTo(-0.48, 0.10);
+  ctx.lineTo(-0.16, -0.06);
+  ctx.lineTo(0.16, -0.06);
+  ctx.lineTo(0.48, 0.10);
+  ctx.lineTo(0.48, 0.20);
+  ctx.lineTo(0.14, 0.10);
+  ctx.lineTo(-0.14, 0.10);
+  ctx.lineTo(-0.48, 0.20);
   ctx.closePath();
   ctx.fill(); ctx.stroke();
 
-  // Wings (spread left and right)
-  ctx.fillStyle = '#2e2e38';
-  ctx.beginPath();
-  ctx.moveTo(-6, -4); ctx.lineTo(-32, 10); ctx.lineTo(-28, 16); ctx.lineTo(-6, 8);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(6, -4); ctx.lineTo(32, 10); ctx.lineTo(28, 16); ctx.lineTo(6, 8);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
-
   // Tail fins
   ctx.beginPath();
-  ctx.moveTo(-5, 12); ctx.lineTo(-15, 24); ctx.lineTo(-13, 26); ctx.lineTo(-5, 18);
-  ctx.closePath(); ctx.fill();
+  ctx.moveTo(-0.06, -0.35); ctx.lineTo(-0.26, -0.62); ctx.lineTo(-0.20, -0.64); ctx.lineTo(-0.04, -0.42);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(5, 12); ctx.lineTo(15, 24); ctx.lineTo(13, 26); ctx.lineTo(5, 18);
-  ctx.closePath(); ctx.fill();
+  ctx.moveTo(0.06, -0.35); ctx.lineTo(0.26, -0.62); ctx.lineTo(0.20, -0.64); ctx.lineTo(0.04, -0.42);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
 
-  // Canopy (cockpit, near the front)
-  const canopy = ctx.createLinearGradient(0, -20, 0, -4);
-  canopy.addColorStop(0, '#9ab8d8');
-  canopy.addColorStop(0.5, '#5a7a9a');
-  canopy.addColorStop(1, '#2a3a4a');
-  ctx.fillStyle = canopy;
-  ctx.beginPath(); ctx.ellipse(0, -12, 4.5, 10, 0, 0, Math.PI * 2); ctx.fill();
+  // Fuselage (rear)
+  ctx.fillStyle = '#3a3a44';
+  ctx.beginPath();
+  ctx.ellipse(0, -0.1, 0.12, 0.45, 0, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+
+  // Exhaust plate
+  ctx.fillStyle = '#22222a';
+  ctx.beginPath();
+  ctx.ellipse(0, 0.26, 0.10, 0.07, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Afterburner core
+  const core = ctx.createRadialGradient(0, 0.28, 0, 0, 0.28, 0.22 * flicker);
+  core.addColorStop(0, '#fff0c0');
+  core.addColorStop(0.4, '#ffb040');
+  core.addColorStop(1, 'rgba(255,80,20,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath(); ctx.arc(0, 0.28, 0.22 * flicker, 0, Math.PI * 2); ctx.fill();
 
   // Wingtip lights
   ctx.fillStyle = '#ff4040';
-  ctx.beginPath(); ctx.arc(-30, 12, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-0.46, 0.14, 0.028, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#40ff40';
-  ctx.beginPath(); ctx.arc(30, 12, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0.46, 0.14, 0.028, 0, Math.PI * 2); ctx.fill();
 
   ctx.restore();
 }
 
-function renderVignette(W, H) {
+function renderVignette() {
   const v = ctx.createRadialGradient(W/2, H/2, H * 0.35, W/2, H/2, H * 0.95);
   v.addColorStop(0, 'rgba(0,0,0,0)');
   v.addColorStop(0.7, 'rgba(20,5,10,0.2)');
@@ -712,6 +725,7 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
+resetGame();
 showScreen('home');
 requestAnimationFrame(loop);
 </script>
