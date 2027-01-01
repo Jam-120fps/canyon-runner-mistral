@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Canyon Runner</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0508;
+    color: #f5e6d3;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #game-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    display: block;
+    background: #1a0a0e;
+  }
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, rgba(26,10,14,0.92) 0%, rgba(42,16,20,0.85) 50%, rgba(26,10,14,0.92) 100%);
+    z-index: 10;
+  }
+  .screen.hidden { display: none; }
+  h1 {
+    font-size: clamp(2.5rem, 8vw, 5rem);
+    font-weight: 900;
+    letter-spacing: 0.15em;
+    background: linear-gradient(180deg, #ffd9a0 0%, #ff9a5c 40%, #e85d3d 70%, #a83232 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: 0 0 40px rgba(255,140,60,0.3);
+    margin-bottom: 0.5rem;
+  }
+  .subtitle {
+    font-size: clamp(0.9rem, 2vw, 1.2rem);
+    color: #c99a7a;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    margin-bottom: 3rem;
+  }
+  .btn {
+    background: linear-gradient(180deg, #e85d3d 0%, #a83232 100%);
+    color: #fff5e6;
+    border: 2px solid #ff9a5c;
+    border-radius: 8px;
+    padding: 1rem 3rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin: 0.5rem;
+    min-width: 240px;
+    text-transform: uppercase;
+  }
+  .btn:hover {
+    background: linear-gradient(180deg, #ff7a5c 0%, #c84242 100%);
+    box-shadow: 0 0 30px rgba(255,120,60,0.5);
+    transform: translateY(-2px);
+  }
+  .btn:active { transform: translateY(0); }
+  .btn.secondary {
+    background: linear-gradient(180deg, #4a2a3a 0%, #2a1520 100%);
+    border-color: #8a5a6a;
+  }
+  .btn.secondary:hover {
+    background: linear-gradient(180deg, #6a3a4a 0%, #3a1a30 100%);
+    box-shadow: 0 0 20px rgba(180,100,140,0.4);
+  }
+  .settings-panel {
+    background: rgba(42,16,20,0.6);
+    border: 1px solid #8a4a3a;
+    border-radius: 12px;
+    padding: 2rem 3rem;
+    margin: 1rem;
+    min-width: 320px;
+    max-width: 480px;
+  }
+  .settings-panel h2 {
+    color: #ff9a5c;
+    margin-bottom: 1.5rem;
+    letter-spacing: 0.1em;
+    text-align: center;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 1.2rem 0;
+    gap: 1rem;
+  }
+  .setting-row label {
+    color: #e8c9a8;
+    font-size: 1rem;
+    min-width: 100px;
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 200px;
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #e85d3d 0%, #ff9a5c 100%);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffd9a0;
+    border: 2px solid #e85d3d;
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(255,180,100,0.6);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffd9a0;
+    border: 2px solid #e85d3d;
+    cursor: pointer;
+  }
+  .controls-list {
+    text-align: left;
+    color: #d8b898;
+    line-height: 2;
+    font-size: 0.95rem;
+  }
+  .controls-list kbd {
+    background: #3a1a20;
+    border: 1px solid #8a4a3a;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-family: monospace;
+    color: #ffd9a0;
+    font-size: 0.85rem;
+  }
+  #hud {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    right: 1rem;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 5;
+    font-family: monospace;
+  }
+  #hud.hidden { display: none; }
+  .hud-item {
+    background: rgba(26,10,14,0.7);
+    border: 1px solid #8a4a3a;
+    border-radius: 6px;
+    padding: 0.5rem 1rem;
+    color: #ffd9a0;
+  }
+  .hud-item .label { font-size: 0.7rem; color: #c99a7a; text-transform: uppercase; letter-spacing: 0.1em; }
+  .hud-item .value { font-size: 1.4rem; font-weight: bold; color: #ff9a5c; }
+  #game-over-stats {
+    text-align: center;
+    margin: 2rem 0;
+  }
+  #game-over-stats .stat {
+    font-size: 1.5rem;
+    color: #ffd9a0;
+    margin: 0.5rem 0;
+  }
+  #game-over-stats .stat .num { color: #ff9a5c; font-weight: bold; font-size: 2rem; }
+  .fade-in { animation: fadeIn 0.4s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-item">
+      <div class="label">Score</div>
+      <div class="value" id="hud-score">0</div>
+    </div>
+    <div class="hud-item">
+      <div class="label">Distance</div>
+      <div class="value" id="hud-distance">0m</div>
+    </div>
+    <div class="hud-item">
+      <div class="label">Targets</div>
+      <div class="value" id="hud-targets">0</div>
+    </div>
+  </div>
+
+  <!-- Home / Lobby Screen -->
+  <div id="home-screen" class="screen">
+    <h1>CANYON RUNNER</h1>
+    <div class="subtitle">Slot Canyon • Golden Hour</div>
+    <button class="btn" id="btn-play">▶ Play</button>
+    <button class="btn secondary" id="btn-settings">⚙ Settings</button>
+  </div>
+
+  <!-- Settings Screen -->
+  <div id="settings-screen" class="screen hidden">
+    <h1 style="font-size:2.5rem;">SETTINGS</h1>
+    <div class="settings-panel fade-in">
+      <div class="setting-row">
+        <label>Volume</label>
+        <input type="range" id="volume-slider" min="0" max="100" value="70">
+        <span id="volume-value" style="color:#ff9a5c;min-width:40px;text-align:right;">70%</span>
+      </div>
+      <div class="setting-row" style="flex-direction:column;align-items:stretch;">
+        <label style="margin-bottom:0.5rem;">Controls</label>
+        <div class="controls-list">
+          <div><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> — Steer left / right</div>
+          <div><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd> — Steer up / down</div>
+          <div><kbd>Space</kbd> — Boost speed</div>
+          <div><kbd>Esc</kbd> or <kbd>P</kbd> — Pause</div>
+        </div>
+      </div>
+    </div>
+    <button class="btn secondary" id="btn-settings-back">← Back</button>
+  </div>
+
+  <!-- Pause Screen -->
+  <div id="pause-screen" class="screen hidden">
+    <h1 style="font-size:3rem;">PAUSED</h1>
+    <button class="btn" id="btn-resume">▶ Resume</button>
+    <button class="btn secondary" id="btn-quit">✕ Quit to Menu</button>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="gameover-screen" class="screen hidden">
+    <h1 style="font-size:3rem;">CRASHED</h1>
+    <div id="game-over-stats">
+      <div class="stat">Score: <span class="num" id="final-score">0</span></div>
+      <div class="stat">Distance: <span class="num" id="final-distance">0m</span></div>
+      <div class="stat">Targets: <span class="num" id="final-targets">0</span></div>
+    </div>
+    <button class="btn" id="btn-restart">↻ Retry</button>
+    <button class="btn secondary" id="btn-home">⌂ Main Menu</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ── Canvas setup ─────────────────────────────────────────────
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Audio (WebAudio synth) ───────────────────────────────────
+let audioCtx = null;
+let masterGain = null;
+let volume = 0.7;
+let engineOsc = null;
+let engineGain = null;
+let windNoise = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = volume;
+  masterGain.connect(audioCtx.destination);
+
+  // Engine hum
+  engineOsc = audioCtx.createOscillator();
+  engineOsc.type = 'sawtooth';
+  engineOsc.frequency.value = 55;
+  engineGain = audioCtx.createGain();
+  engineGain.gain.value = 0.0;
+  const engineFilter = audioCtx.createBiquadFilter();
+  engineFilter.type = 'lowpass';
+  engineFilter.frequency.value = 200;
+  engineOsc.connect(engineFilter);
+  engineFilter.connect(engineGain);
+  engineGain.connect(masterGain);
+  engineOsc.start();
+
+  // Wind noise
+  const bufferSize = 2 * audioCtx.sampleRate;
+  const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+  windNoise = audioCtx.createBufferSource();
+  windNoise.buffer = noiseBuffer;
+  windNoise.loop = true;
+  const windFilter = audioCtx.createBiquadFilter();
+  windFilter.type = 'bandpass';
+  windFilter.frequency.value = 400;
+  windFilter.Q.value = 0.5;
+  const windGain = audioCtx.createGain();
+  windGain.gain.value = 0.0;
+  windNoise.connect(windFilter);
+  windFilter.connect(windGain);
+  windGain.connect(masterGain);
+  windNoise.start();
+  windNoise._gain = windGain;
+}
+
+function setVolume(v) {
+  volume = v;
+  if (masterGain) masterGain.gain.value = v;
+}
+
+function playTone(freq, dur, type = 'sine', vol = 0.3) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start();
+  osc.stop(audioCtx.currentTime + dur);
+}
+
+function playCrash() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(120, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.8);
+  gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.8);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.8);
+}
+
+function playTarget() {
+  playTone(880, 0.15, 'sine', 0.25);
+  setTimeout(() => playTone(1320, 0.2, 'sine', 0.25), 80);
+}
+
+// ── Game state ───────────────────────────────────────────────
+const State = { HOME: 'home', SETTINGS: 'settings', PLAYING: 'playing', PAUSED: 'paused', GAMEOVER: 'gameover' };
+let state = State.HOME;
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ── Player jet ───────────────────────────────────────────────
+const player = {
+  x: 0, y: 0,       // normalized -1..1 position in canyon
+  vx: 0, vy: 0,
+  tilt: 0,
+  scale: 1,
+};
+
+// ── Canyon ───────────────────────────────────────────────────
+// The canyon is defined by a center line that winds, and a width that varies.
+// We render it as a series of slices scrolling toward the viewer.
+const canyon = {
+  scroll: 0,          // distance traveled
+  speed: 0,           // current forward speed
+  baseSpeed: 420,     // px/s
+  slices: [],         // precomputed canyon slices
+  sliceLen: 14,       // px per slice
+  numSlices: 220,
+};
+
+function canyonCenterAt(z) {
+  // Winding path using layered sine waves
+  return (
+    Math.sin(z * 0.0021) * 0.42 +
+    Math.sin(z * 0.0007 + 1.3) * 0.28 +
+    Math.sin(z * 0.0053 + 2.1) * 0.12
+  );
+}
+
+function canyonWidthAt(z) {
+  // Narrow slot canyon — width varies between 0.28 and 0.55 (normalized half-width)
+  return 0.34 + Math.sin(z * 0.0031 + 0.7) * 0.10 + Math.sin(z * 0.0011) * 0.08;
+}
+
+function initCanyon() {
+  canyon.slices = [];
+  for (let i = 0; i < canyon.numSlices; i++) {
+    const z = canyon.scroll + i * canyon.sliceLen;
+    canyon.slices.push({
+      z,
+      center: canyonCenterAt(z),
+      halfWidth: canyonWidthAt(z),
+    });
+  }
+}
+
+// ── Targets ──────────────────────────────────────────────────
+const targets = [];
+let nextTargetZ = 0;
+let targetsHit = 0;
+
+function spawnTarget(z) {
+  const center = canyonCenterAt(z);
+  const hw = canyonWidthAt(z);
+  // Place target within canyon, not too close to walls
+  const offset = (Math.random() * 2 - 1) * hw * 0.55;
+  targets.push({
+    z,
+    x: center + offset,
+    r: 0.09 + Math.random() * 0.03,
+    hit: false,
+    phase: Math.random() * Math.PI * 2,
+  });
+}
+
+function updateTargets() {
+  const aheadZ = canyon.scroll + canyon.numSlices * canyon.sliceLen;
+  if (canyon.scroll > nextTargetZ - 200) {
+    spawnTarget(nextTargetZ);
+    nextTargetZ += 900 + Math.random() * 700;
+  }
+  // Remove passed targets
+  for (let i = targets.length - 1; i >= 0; i--) {
+    if (targets[i].z < canyon.scroll - 100) targets.splice(i, 1);
+  }
+}
+
+// ── Particles (dust) ─────────────────────────────────────────
+const dust = [];
+function initDust() {
+  dust.length = 0;
+  for (let i = 0; i < 90; i++) {
+    dust.push({
+      x: Math.random(),
+      y: Math.random(),
+      z: Math.random(),
+      size: 1 + Math.random() * 2.5,
+      speed: 0.3 + Math.random() * 0.7,
+      drift: (Math.random() - 0.5) * 0.02,
+      alpha: 0.15 + Math.random() * 0.35,
+    });
+  }
+}
+
+// ── Score ────────────────────────────────────────────────────
+let score = 0;
+let distance = 0;
+
+// ── Game loop variables ──────────────────────────────────────
+let lastTime = 0;
+let gameTime = 0;
+
+function resetGame() {
+  canyon.scroll = 0;
+  canyon.speed = canyon.baseSpeed;
+  player.x = 0; player.y = 0; player.vx = 0; player.vy = 0; player.tilt = 0;
+  targets.length = 0;
+  nextTargetZ = 1200;
+  targetsHit = 0;
+  score = 0;
+  distance = 0;
+  gameTime = 0;
+  initCanyon();
+  initDust();
+  updateHUD();
+}
+
+// ── Input handling ───────────────────────────────────────────
+function getInput() {
+  let ix = 0, iy = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) ix -= 1;
+  if (keys['ArrowRight'] || keys['KeyD']) ix += 1;
+  if (keys['ArrowUp'] || keys['KeyW']) iy -= 1;
+  if (keys['ArrowDown'] || keys['KeyS']) iy += 1;
+  const boost = keys['Space'];
+  return { ix, iy, boost };
+}
+
+// ── Update ───────────────────────────────────────────────────
+function update(dt) {
+  if (state !== State.PLAYING) return;
+  gameTime += dt;
+
+  const { ix, iy, boost } = getInput();
+
+  // Speed
+  const targetSpeed = canyon.baseSpeed * (boost ? 1.7 : 1.0) * (1 + Math.min(canyon.scroll / 60000, 0.5));
+  canyon.speed += (targetSpeed - canyon.speed) * Math.min(dt * 3, 1);
+
+  // Move forward
+  const dz = canyon.speed * dt;
+  canyon.scroll += dz;
+  distance += dz * 0.02; // meters
+  score += dz * 0.01;
+
+  // Player steering
+  const accel = 3.2;
+  player.vx += ix * accel * dt;
+  player.vy += iy * accel * dt;
+  // Damping
+  player.vx *= Math.pow(0.02, dt);
+  player.vy *= Math.pow(0.02, dt);
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+  // Tilt visual
+  player.tilt += ((player.vx * 0.35) - player.tilt) * Math.min(dt * 8, 1);
+
+  // Canyon collision — find player position in canyon space
+  const playerZ = canyon.scroll + 120; // player is slightly ahead of scroll origin
+  const center = canyonCenterAt(playerZ);
+  const hw = canyonWidthAt(playerZ);
+  const relX = player.x - center;
+  const maxOff = hw - 0.06; // jet radius margin
+  const maxY = hw * 0.92;
+
+  if (Math.abs(relX) > maxOff || Math.abs(player.y) > maxY) {
+    gameOver();
+    return;
+  }
+
+  // Soft push back from walls (near-miss warning handled visually)
+  if (Math.abs(relX) > maxOff - 0.08) {
+    player.vx -= Math.sign(relX) * dt * 6;
+  }
+  if (Math.abs(player.y) > maxY - 0.08) {
+    player.vy -= Math.sign(player.y) * dt * 6;
+  }
+
+  // Targets
+  updateTargets();
+  for (const t of targets) {
+    if (t.hit) continue;
+    const dzT = t.z - playerZ;
+    if (Math.abs(dzT) < 30) {
+      const dx = t.x - player.x;
+      const dy = 0 - player.y; // targets are centered vertically
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < t.r + 0.05) {
+        t.hit = true;
+        targetsHit++;
+        score += 250;
+        playTarget();
+      }
+    }
+  }
+
+  // Update canyon slices
+  initCanyon();
+
+  // Dust
+  for (const d of dust) {
+    d.z -= dt * d.speed * (canyon.speed / canyon.baseSpeed);
+    d.x += d.drift * dt;
+    if (d.z < 0) { d.z = 1; d.x = Math.random(); d.y = Math.random(); }
+    if (d.x < 0) d.x = 1; if (d.x > 1) d.x = 0;
+  }
+
+  // Engine audio
+  if (engineGain) {
+    engineGain.gain.value = 0.06 + (boost ? 0.06 : 0.02) + Math.sin(gameTime * 20) * 0.01;
+    engineOsc.frequency.value = 48 + canyon.speed * 0.03 + (boost ? 20 : 0);
+  }
+  if (windNoise && windNoise._gain) {
+    windNoise._gain.gain.value = 0.03 + (canyon.speed / canyon.baseSpeed) * 0.04;
+  }
+
+  updateHUD();
+}
+
+function updateHUD() {
+  document.getElementById('hud-score').textContent = Math.floor(score).toLocaleString();
+  document.getElementById('hud-distance').textContent = Math.floor(distance).toLocaleString() + 'm';
+  document.getElementById('hud-targets').textContent = targetsHit;
+}
+
+// ── Rendering ────────────────────────────────────────────────
+function render() {
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Sky / background gradient — golden hour
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+  skyGrad.addColorStop(0, '#2a1020');
+  skyGrad.addColorStop(0.35, '#5a2028');
+  skyGrad.addColorStop(0.55, '#8a3a2a');
+  skyGrad.addColorStop(0.7, '#c25a32');
+  skyGrad.addColorStop(0.85, '#e88a4a');
+  skyGrad.addColorStop(1, '#f5b878');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  if (state === State.HOME || state === State.SETTINGS) {
+    renderMenuBackdrop(W, H);
+    return;
+  }
+
+  renderCanyon(W, H);
+  renderTargets(W, H);
+  renderDust(W, H);
+  renderSunShaft(W, H);
+  if (state !== State.GAMEOVER) renderJet(W, H);
+  renderVignette(W, H);
+}
+
+function renderMenuBackdrop(W, H) {
+  // Slow ambient canyon for menu
+  const t = performance.now() * 0.0001;
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  for (let side = 0; side < 2; side++) {
+    const dir = side === 0 ? -1 : 1;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 + dir * W * 0.5, 0);
+    for (let y = 0; y <= H; y += 8) {
+      const n = Math.sin(y * 0.004 + t * 10 + side * 2) * 0.5 + Math.sin(y * 0.011 + t * 6) * 0.3;
+      const x = W / 2 + dir * (W * 0.18 + n * W * 0.08 + y * 0.12);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W / 2 + dir * W * 0.5, H);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(W / 2, 0, W / 2 + dir * W * 0.5, H);
+    g.addColorStop(0, '#3a1218');
+    g.addColorStop(0.5, '#6a2418');
+    g.addColorStop(1, '#8a3a20');
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+  ctx.restore();
+  renderSunShaft(W, H);
+  renderVignette(W, H);
+}
+
+function project(x, y, z, W, H) {
+  // Perspective projection: z=0 at player, increasing z into distance
+  const horizon = H * 0.42;
+  const fov = H * 0.9;
+  const safeZ = Math.max(z, 8);
+  const scale = fov / safeZ;
+  const cx = W / 2;
+  return {
+    x: cx + x * scale,
+    y: horizon + y * scale,
+    scale,
+  };
+}
+
+function renderCanyon(W, H) {
+  const horizon = H * 0.42;
+  const slices = canyon.slices;
+
+  // Draw from far to near (painter's algorithm)
+  for (let side = 0; side < 2; side++) {
+    const dir = side === 0 ? -1 : 1; // left wall, right wall
+    ctx.beginPath();
+    let started = false;
+    const pts = [];
+    for (let i = slices.length - 1; i >= 0; i--) {
+      const s = slices[i];
+      const z = s.z - canyon.scroll;
+      if (z < 10) continue;
+      const wallX = s.center + dir * s.halfWidth;
+      const p = project(wallX, 0, z, W, H);
+      // Wall top and bottom (canyon is vertical slot — walls extend beyond screen)
+      pts.push({ x: p.x, z });
+      if (!started) { ctx.moveTo(p.x, -H); started = true; }
+      else ctx.lineTo(p.x, -H);
+    }
+    // Build the wall as a filled shape from top of screen to bottom
+    ctx.lineTo(pts.length ? pts[pts.length-1].x : W/2, H * 2);
+    for (let i = pts.length - 1; i >= 0; i--) {
+      ctx.lineTo(pts[i].x, H * 2);
+    }
+    ctx.closePath();
+
+    // Wall gradient — eroded red rock
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, H);
+    if (side === 0) {
+      wallGrad.addColorStop(0, '#2a0e12');
+      wallGrad.addColorStop(0.3, '#4a1a14');
+      wallGrad.addColorStop(0.55, '#7a2e1a');
+      wallGrad.addColorStop(0.75, '#a84428');
+      wallGrad.addColorStop(1, '#c25a32');
+    } else {
+      wallGrad.addColorStop(0, '#2a0e12');
+      wallGrad.addColorStop(0.3, '#4a1a14');
+      wallGrad.addColorStop(0.55, '#7a2e1a');
+      wallGrad.addColorStop(0.75, '#a84428');
+      wallGrad.addColorStop(1, '#c25a32');
+    }
+    ctx.fillStyle = wallGrad;
+    ctx.fill();
+
+    // Wall edge highlight (sun-lit rim)
+    ctx.beginPath();
+    started = false;
+    for (let i = slices.length - 1; i >= 0; i--) {
+      const s = slices[i];
+      const z = s.z - canyon.scroll;
+      if (z < 10) continue;
+      const wallX = s.center + dir * s.halfWidth;
+      const p = project(wallX, 0, z, W, H);
+      if (!started) { ctx.moveTo(p.x, 0); started = true; }
+      else ctx.lineTo(p.x, 0);
+    }
+    // Actually draw the edge as a vertical strip near the canyon opening
+    ctx.strokeStyle = 'rgba(255,170,100,0.25)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Canyon floor
+  ctx.beginPath();
+  started = false;
+  const floorPts = [];
+  for (let i = slices.length - 1; i >= 0; i--) {
+    const s = slices[i];
+    const z = s.z - canyon.scroll;
+    if (z < 10) continue;
+    const p = project(s.center, s.halfWidth * 0.92, z, W, H);
+    floorPts.push(p);
+    if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+    else ctx.lineTo(p.x, p.y);
+  }
+  if (floorPts.length > 1) {
+    // Close the floor shape
+    const first = floorPts[0];
+    const last = floorPts[floorPts.length - 1];
+    ctx.lineTo(last.x, H);
+    ctx.lineTo(first.x, H);
+    ctx.closePath();
+    const floorGrad = ctx.createLinearGradient(0, horizon, 0, H);
+    floorGrad.addColorStop(0, '#3a1418');
+    floorGrad.addColorStop(0.5, '#5a2018');
+    floorGrad.addColorStop(1, '#7a3020');
+    ctx.fillStyle = floorGrad;
+    ctx.fill();
+  }
+
+  // Eroded wave striations on walls
+  ctx.save();
+  ctx.globalAlpha = 0.12;
+  ctx.strokeStyle = '#ffb878';
+  ctx.lineWidth = 1;
+  for (let side = 0; side < 2; side++) {
+    const dir = side === 0 ? -1 : 1;
+    for (let layer = 0; layer < 5; layer++) {
+      ctx.beginPath();
+      started = false;
+      for (let i = slices.length - 1; i >= 0; i -= 3) {
+        const s = slices[i];
+        const z = s.z - canyon.scroll;
+        if (z < 20) continue;
+        const wob = Math.sin(z * 0.02 + layer * 1.7) * 0.03;
+        const wallX = s.center + dir * (s.halfWidth + wob + layer * 0.04);
+        const p = project(wallX, 0, z, W, H);
+        const yPos = horizon + (p.scale * 0.1) + layer * 30 * (p.scale / 8);
+        if (!started) { ctx.moveTo(p.x, yPos); started = true; }
+        else ctx.lineTo(p.x, yPos);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function renderTargets(W, H) {
+  const playerZ = canyon.scroll + 120;
+  for (const t of targets) {
+    if (t.hit) continue;
+    const z = t.z - canyon.scroll;
+    if (z < 30 || z > 3000) continue;
+    const p = project(t.x, 0, z, W, H);
+    const r = t.r * p.scale;
+    if (r < 2) continue;
+    const pulse = 1 + Math.sin(gameTime * 4 + t.phase) * 0.08;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    // Outer glow
+    ctx.shadowColor = '#ffd860';
+    ctx.shadowBlur = 20 * (p.scale / 10);
+    // Ring
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffd860';
+    ctx.lineWidth = Math.max(2, r * 0.12);
+    ctx.stroke();
+    // Inner ring
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse * 0.7, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,200,80,0.5)';
+    ctx.lineWidth = Math.max(1, r * 0.06);
+    ctx.stroke();
+    // Center dot
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2, r * 0.15), 0, Math.PI * 2);
+    ctx.fillStyle = '#fff0c0';
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function renderDust(W, H) {
+  ctx.save();
+  for (const d of dust) {
+    const z = d.z * 2000 + 50;
+    const p = project((d.x - 0.5) * 2, (d.y - 0.5) * 1.2, z, W, H);
+    const size = d.size * (p.scale / 30);
+    if (size < 0.3) continue;
+    ctx.globalAlpha = d.alpha * (1 - d.z * 0.5);
+    ctx.fillStyle = '#ffd9a0';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderSunShaft(W, H) {
+  const horizon = H * 0.42;
+  ctx.save();
+  // Main god ray from top center
+  const rayX = W / 2 + Math.sin(performance.now() * 0.0002) * W * 0.05;
+  const rayGrad = ctx.createLinearGradient(rayX, 0, rayX, horizon * 1.5);
+  rayGrad.addColorStop(0, 'rgba(255,240,200,0.35)');
+  rayGrad.addColorStop(0.5, 'rgba(255,220,160,0.12)');
+  rayGrad.addColorStop(1, 'rgba(255,200,140,0)');
+  ctx.fillStyle = rayGrad;
+  ctx.beginPath();
+  ctx.moveTo(rayX - W * 0.03, 0);
+  ctx.lineTo(rayX + W * 0.03, 0);
+  ctx.lineTo(rayX + W * 0.14, horizon * 1.5);
+  ctx.lineTo(rayX - W * 0.14, horizon * 1.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Secondary rays
+  for (let i = 0; i < 3; i++) {
+    const offset = (i - 1) * W * 0.12;
+    const a = 0.08 - i * 0.02;
+    const g = ctx.createLinearGradient(rayX + offset, 0, rayX + offset * 2, horizon);
+    g.addColorStop(0, `rgba(255,230,180,${a})`);
+    g.addColorStop(1, 'rgba(255,200,140,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(rayX + offset - W * 0.015, 0);
+    ctx.lineTo(rayX + offset + W * 0.015, 0);
+    ctx.lineTo(rayX + offset * 2 + W * 0.08, horizon);
+    ctx.lineTo(rayX + offset * 2 - W * 0.08, horizon);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderJet(W, H) {
+  const playerZ = 120;
+  const p = project(player.x, player.y, playerZ, W, H);
+  const scale = p.scale / 90;
+  const jetSize = 46 * scale;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(player.tilt * 0.5);
+  ctx.scale(scale, scale);
+
+  // Engine glow
+  const glowGrad = ctx.createRadialGradient(0, 30, 0, 0, 30, 40);
+  glowGrad.addColorStop(0, 'rgba(255,180,80,0.8)');
+  glowGrad.addColorStop(0.4, 'rgba(255,120,40,0.4)');
+  glowGrad.addColorStop(1, 'rgba(255,80,20,0)');
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(0, 30, 40, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Afterburner flame
+  const flameLen = 30 + Math.sin(gameTime * 30) * 8 + (keys['Space'] ? 20 : 0);
+  const flameGrad = ctx.createLinearGradient(0, 20, 0, 20 + flameLen);
+  flameGrad.addColorStop(0, '#fff0c0');
+  flameGrad.addColorStop(0.3, '#ffb040');
+  flameGrad.addColorStop(0.7, '#ff6020');
+  flameGrad.addColorStop(1, 'rgba(255,40,0,0)');
+  ctx.fillStyle = flameGrad;
+  ctx.beginPath();
+  ctx.moveTo(-8, 20);
+  ctx.lineTo(8, 20);
+  ctx.lineTo(0, 20 + flameLen);
+  ctx.closePath();
+  ctx.fill();
+
+  // Jet body (top-down fighter jet)
+  ctx.fillStyle = '#3a3a42';
+  ctx.strokeStyle = '#1a1a20';
+  ctx.lineWidth = 2;
+
+  // Fuselage
+  ctx.beginPath();
+  ctx.moveTo(0, -34);           // nose
+  ctx.lineTo(7, -10);
+  ctx.lineTo(9, 14);
+  ctx.lineTo(6, 22);
+  ctx.lineTo(-6, 22);
+  ctx.lineTo(-9, 14);
+  ctx.lineTo(-7, -10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Wings
+  ctx.fillStyle = '#2e2e36';
+  ctx.beginPath();
+  ctx.moveTo(-7, -4);
+  ctx.lineTo(-34, 12);
+  ctx.lineTo(-30, 18);
+  ctx.lineTo(-7, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(7, -4);
+  ctx.lineTo(34, 12);
+  ctx.lineTo(30, 18);
+  ctx.lineTo(7, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Tail fins
+  ctx.fillStyle = '#2e2e36';
+  ctx.beginPath();
+  ctx.moveTo(-6, 14);
+  ctx.lineTo(-16, 26);
+  ctx.lineTo(-14, 28);
+  ctx.lineTo(-6, 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(6, 14);
+  ctx.lineTo(16, 26);
+  ctx.lineTo(14, 28);
+  ctx.lineTo(6, 20);
+  ctx.closePath();
+  ctx.fill();
+
+  // Canopy
+  const canopyGrad = ctx.createLinearGradient(0, -20, 0, -2);
+  canopyGrad.addColorStop(0, '#88aacc');
+  canopyGrad.addColorStop(0.5, '#4a6a8a');
+  canopyGrad.addColorStop(1, '#2a3a4a');
+  ctx.fillStyle = canopyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, -12, 5, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wingtip lights
+  ctx.fillStyle = '#ff4040';
+  ctx.beginPath(); ctx.arc(-32, 14, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#40ff40';
+  ctx.beginPath(); ctx.arc(32, 14, 2.5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.restore();
+}
+
+function renderVignette(W, H) {
+  const vGrad = ctx.createRadialGradient(W/2, H/2, H * 0.3, W/2, H/2, H * 0.9);
+  vGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  vGrad.addColorStop(0.7, 'rgba(20,5,10,0.25)');
+  vGrad.addColorStop(1, 'rgba(10,2,6,0.6)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ── State transitions ────────────────────────────────────────
+const screens = {
+  home: document.getElementById('home-screen'),
+  settings: document.getElementById('settings-screen'),
+  pause: document.getElementById('pause-screen'),
+  gameover: document.getElementById('gameover-screen'),
+};
+const hud = document.getElementById('hud');
+
+function showScreen(name) {
+  for (const key in screens) screens[key].classList.add('hidden');
+  hud.classList.add('hidden');
+  if (name && screens[name]) {
+    screens[name].classList.remove('hidden');
+    screens[name].classList.add('fade-in');
+  }
+}
+
+function startGame() {
+  initAudio();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  resetGame();
+  state = State.PLAYING;
+  showScreen(null);
+  hud.classList.remove('hidden');
+}
+
+function gameOver() {
+  state = State.GAMEOVER;
+  playCrash();
+  if (engineGain) engineGain.gain.value = 0;
+  if (windNoise && windNoise._gain) windNoise._gain.gain.value = 0;
+  document.getElementById('final-score').textContent = Math.floor(score).toLocaleString();
+  document.getElementById('final-distance').textContent = Math.floor(distance).toLocaleString() + 'm';
+  document.getElementById('final-targets').textContent = targetsHit;
+  hud.classList.add('hidden');
+  showScreen('gameover');
+}
+
+function togglePause() {
+  if (state === State.PLAYING) {
+    state = State.PAUSED;
+    showScreen('pause');
+    if (engineGain) engineGain.gain.value = 0;
+  } else if (state === State.PAUSED) {
+    state = State.PLAYING;
+    showScreen(null);
+    hud.classList.remove('hidden');
+  }
+}
+
+function goHome() {
+  state = State.HOME;
+  if (engineGain) engineGain.gain.value = 0;
+  if (windNoise && windNoise._gain) windNoise._gain.gain.value = 0;
+  showScreen('home');
+}
+
+// ── UI bindings ──────────────────────────────────────────────
+document.getElementById('btn-play').addEventListener('click', startGame);
+document.getElementById('btn-settings').addEventListener('click', () => {
+  state = State.SETTINGS;
+  showScreen('settings');
+});
+document.getElementById('btn-settings-back').addEventListener('click', goHome);
+document.getElementById('btn-resume').addEventListener('click', togglePause);
+document.getElementById('btn-quit').addEventListener('click', goHome);
+document.getElementById('btn-restart').addEventListener('click', startGame);
+document.getElementById('btn-home').addEventListener('click', goHome);
+
+const volumeSlider = document.getElementById('volume-slider');
+const volumeValue = document.getElementById('volume-value');
+volumeSlider.addEventListener('input', () => {
+  const v = volumeSlider.value / 100;
+  volumeValue.textContent = volumeSlider.value + '%';
+  setVolume(v);
+});
+
+// ── Main loop ────────────────────────────────────────────────
+function loop(timestamp) {
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+  lastTime = timestamp;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ── Init ─────────────────────────────────────────────────────
+initDust();
+initCanyon();
+showScreen('home');
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
